@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Price Tracker Async Engine — 100+ Products Console</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            bg: '#070b14',
+            panel: '#0f172a',
+            panel2: '#131d33',
+            border: '#1e293b',
+            accent: '#38bdf8',
+            emerald: '#10b981',
+            amber: '#f59e0b',
+            violet: '#a78bfa'
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background:
+        radial-gradient(circle at 12% 8%, rgba(56, 189, 248, 0.11), transparent 38%),
+        radial-gradient(circle at 88% 12%, rgba(167, 139, 250, 0.09), transparent 40%),
+        #070b14;
+    }
+  </style>
+</head>
+<body class="text-slate-100 min-h-screen font-sans antialiased">
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6">
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-border">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald animate-pulse"></span>
+          <h1 class="text-2xl font-bold tracking-tight">Price Tracker <span class="text-accent">Async Engine</span></h1>
+          <span class="text-xs px-2.5 py-0.5 rounded-full bg-violet/15 text-violet border border-violet/30 font-medium">
+            Portfolio Telemetry UI
+          </span>
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400 mt-1">
+          FastAPI · Redis Queue (<code class="text-accent">202 Accepted</code>) · Background Worker · PostgreSQL
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span id="toast" class="text-xs px-3 py-1.5 rounded-full bg-slate-800/90 text-slate-300 border border-slate-700">Ready</span>
+        <button onclick="burstSnapshots(20)" class="px-3.5 py-2 rounded-lg bg-violet/20 hover:bg-violet/30 text-violet border border-violet/40 text-xs sm:text-sm font-semibold transition">
+          🚀 Burst 20 Jobs vào Redis
+        </button>
+        <button onclick="refreshAll()" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-medium transition">
+          ↻ Làm mới
+        </button>
+      </div>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6">
+      <aside class="lg:col-span-4 space-y-5">
+        <div class="bg-panel/95 border border-border rounded-2xl p-4 sm:p-5 shadow-2xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-semibold text-base">Danh mục sản phẩm</h2>
+            <span id="product-count" class="text-xs px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">0</span>
+          </div>
+
+          <div class="space-y-2.5 mb-3">
+            <input id="search-input" type="text" placeholder="🔍 Tìm tên sản phẩm hoặc SKU..."
+              class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent" />
+            <div class="flex items-center gap-2">
+              <select id="category-filter" class="flex-1 px-3 py-2 rounded-xl bg-bg border border-border text-xs sm:text-sm focus:outline-none focus:border-accent">
+                <option value="ALL">Tất cả danh mục</option>
+                <option value="Audio">Audio</option>
+                <option value="Laptop">Laptop</option>
+                <option value="Smartphone">Smartphone</option>
+                <option value="Monitor & TV">Monitor & TV</option>
+                <option value="Components">Components</option>
+              </select>
+              <button onclick="pickRandomProduct()" title="Chọn ngẫu nhiên 1 sản phẩm"
+                class="px-3 py-2 rounded-xl bg-bg hover:bg-slate-800 border border-border text-xs font-medium transition">
+                🎲 Random
+              </button>
+            </div>
+          </div>
+
+          <div id="product-list" class="space-y-2 max-h-[460px] overflow-y-auto pr-1"></div>
+
+          <div class="flex items-center justify-between pt-3 mt-3 border-t border-border text-xs text-slate-400">
+            <button id="prev-page" onclick="changePage(-1)" class="px-2.5 py-1 rounded-lg bg-bg hover:bg-slate-800 border border-border disabled:opacity-40">
+              ← Trước
+            </button>
+            <span id="page-info">Trang 1 / 1</span>
+            <button id="next-page" onclick="changePage(1)" class="px-2.5 py-1 rounded-lg bg-bg hover:bg-slate-800 border border-border disabled:opacity-40">
+              Sau →
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-panel/95 border border-border rounded-2xl p-4 sm:p-5 shadow-2xl">
+          <h3 class="font-semibold text-xs uppercase tracking-wider text-slate-400 mb-3">+ Thêm sản phẩm mới</h3>
+          <form id="create-product-form" class="space-y-2.5">
+            <input id="p-name" type="text" required placeholder="Tên sản phẩm (VD: [Audio] Sony WH-1000XM5)"
+              class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent" />
+            <input id="p-url" type="url" required placeholder="URL sản phẩm (https://...)"
+              class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent" />
+            <input id="p-sku" type="text" placeholder="SKU (tùy chọn)"
+              class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-accent hover:bg-sky-400 text-slate-950 font-semibold text-sm transition">
+              Tạo sản phẩm
+            </button>
+          </form>
+        </div>
+      </aside>
+
+      <main class="lg:col-span-8 space-y-6">
+        <div class="bg-panel/95 border border-border rounded-2xl p-5 shadow-2xl">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-xs uppercase tracking-wider text-accent font-semibold">Sản phẩm đang theo dõi</div>
+              <h2 id="active-product-name" class="text-xl font-bold mt-0.5 truncate">Đang tải...</h2>
+              <a id="active-product-url" href="#" target="_blank" class="text-xs text-slate-400 hover:text-accent break-all"></a>
+            </div>
+            <div id="active-product-id" class="text-xs font-mono text-slate-400 bg-bg px-2.5 py-1 rounded-lg border border-border"></div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+            <div class="bg-bg border border-border rounded-xl p-3.5">
+              <div class="text-xs text-slate-400">Giá mới nhất</div>
+              <div id="kpi-latest" class="text-lg font-bold text-emerald mt-1">-</div>
+            </div>
+            <div class="bg-bg border border-border rounded-xl p-3.5">
+              <div class="text-xs text-slate-400">Thấp nhất (Min)</div>
+              <div id="kpi-min" class="text-lg font-bold text-accent mt-1">-</div>
+            </div>
+            <div class="bg-bg border border-border rounded-xl p-3.5">
+              <div class="text-xs text-slate-400">Cao nhất (Max)</div>
+              <div id="kpi-max" class="text-lg font-bold text-amber mt-1">-</div>
+            </div>
+            <div class="bg-bg border border-border rounded-xl p-3.5">
+              <div class="text-xs text-slate-400">Số Snapshot</div>
+              <div id="kpi-count" class="text-lg font-bold text-slate-100 mt-1">0</div>
+            </div>
+          </div>
+
+          <form id="push-snapshot-form" class="mt-5 pt-5 border-t border-border grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            <div class="sm:col-span-5">
+              <label class="block text-xs text-slate-400 mb-1">Giá snapshot mới (VND)</label>
+              <input id="snap-price" type="number" step="1000" min="1" required placeholder="VD: 12500000"
+                class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="block text-xs text-slate-400 mb-1">Tình trạng kho</label>
+              <select id="snap-stock" class="w-full px-3 py-2 rounded-xl bg-bg border border-border text-sm focus:outline-none focus:border-accent">
+                <option value="true">Còn hàng (In Stock)</option>
+                <option value="false">Hết hàng (Out of Stock)</option>
+              </select>
+            </div>
+            <div class="sm:col-span-4">
+              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">
+                ⚡ Đẩy Snapshot vào Redis Queue
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-panel/95 border border-border rounded-2xl p-5 shadow-2xl">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold">Biểu đồ biến động giá</h3>
+            <span class="text-xs text-slate-400">Lịch sử PriceSnapshots</span>
+          </div>
+          <div class="h-64">
+            <canvas id="priceChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-panel/95 border border-border rounded-2xl p-5 shadow-2xl">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-semibold">Nhật ký Snapshot gần đây</h3>
+            <span id="history-badge" class="text-xs text-slate-400">0 bản ghi</span>
+          </div>
+          <div class="overflow-x-auto max-h-56">
+            <table class="w-full text-left text-xs border-collapse">
+              <thead class="text-slate-400 border-b border-border sticky top-0 bg-panel">
+                <tr>
+                  <th class="py-2 pr-3">ID</th>
+                  <th class="py-2 pr-3">Giá</th>
+                  <th class="py-2 pr-3">Biến động</th>
+                  <th class="py-2 pr-3">Kho</th>
+                  <th class="py-2">Thời điểm</th>
+                </tr>
+              </thead>
+              <tbody id="history-tbody" class="divide-y divide-border/60"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <div class="bg-panel/95 border border-border rounded-2xl p-5 shadow-2xl space-y-4">
+            <h3 class="font-semibold">Luật cảnh báo (Watch Rules)</h3>
+            <form id="create-rule-form" class="grid grid-cols-3 gap-2">
+              <input id="rule-user" type="number" min="1" value="1" placeholder="User ID"
+                class="px-2.5 py-2 rounded-xl bg-bg border border-border text-xs" />
+              <input id="rule-target" type="number" step="1000" placeholder="Giá mục tiêu"
+                class="px-2.5 py-2 rounded-xl bg-bg border border-border text-xs" />
+              <input id="rule-cooldown" type="number" min="0" value="30" placeholder="Cooldown (phút)"
+                class="px-2.5 py-2 rounded-xl bg-bg border border-border text-xs" />
+              <button type="submit" class="col-span-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold">
+                + Thêm luật theo dõi
+              </button>
+            </form>
+            <div id="rules-list" class="space-y-2.5 max-h-64 overflow-y-auto"></div>
+          </div>
+
+          <div class="bg-panel/95 border border-border rounded-2xl p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-semibold">Lịch sử cảnh báo (Alert Logs)</h3>
+              <span class="text-xs text-slate-400">Mới nhất</span>
+            </div>
+            <div id="alerts-list" class="space-y-2.5 max-h-72 overflow-y-auto"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const API = `${window.location.origin}/api/v1`;
+    const PAGE_SIZE = 15;
+    let products = [];
+    let filteredProducts = [];
+    let currentPage = 1;
+    let selectedProductId = null;
+    let chart = null;
+
+    const fmtVND = (v) => v == null || v === '' ? '-' : Number(v).toLocaleString('vi-VN') + ' ₫';
+    const toast = (msg, ok = true) => {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = `text-xs px-3 py-1.5 rounded-full border ${
+        ok ? 'bg-emerald/15 text-emerald border-emerald/40' : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+      }`;
+    };
+
+    const getName = (p) => p.name || p.title || p.product_name || p.id;
+    const getUrl = (p) => p.url || p.product_url || '';
+    const normalizeCat = (val) => {
+      if (!val) return '';
+      const k = String(val).trim().toLowerCase();
+      const map = {
+        'audio': 'Audio',
+        'laptop': 'Laptop',
+        'smartphone': 'Smartphone',
+        'monitor & tv': 'Monitor & TV',
+        'monitor': 'Monitor & TV',
+        'tv': 'Monitor & TV',
+        'components': 'Components',
+        'component': 'Components',
+      };
+      return map[k] || String(val).trim();
+    };
+
+    const inferCat = (p) => {
+      const m = getName(p).match(/^\[([^\]]+)\]/);
+      if (m) return normalizeCat(m[1]);
+      if (p.category) return normalizeCat(p.category);
+      return 'Other';
+    };
+
+    async function apiFetch(path, opts = {}) {
+      const res = await fetch(API + path, {
+        headers: { 'Content-Type': 'application/json' },
+        ...opts,
+      });
+      if (res.status === 204) return null;
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || JSON.stringify(data));
+      return data;
+    }
+
+    function applyFilterAndRenderList() {
+      const kw = document.getElementById('search-input').value.trim().toLowerCase();
+      const cat = document.getElementById('category-filter').value;
+
+      filteredProducts = products.filter(p => {
+        const name = getName(p).toLowerCase();
+        const sku = (p.sku || '').toLowerCase();
+        const url = getUrl(p).toLowerCase();
+        const pCat = inferCat(p).toLowerCase();
+        const matchCat = cat === 'ALL' || pCat === cat.toLowerCase();
+        const matchKw = !kw || name.includes(kw) || sku.includes(kw) || url.includes(kw) || String(p.id).toLowerCase().includes(kw);
+        return matchCat && matchKw;
+      });
+
+      const totalPages = Math.max(1, Math.ceil(filteredProducts.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const start = (currentPage - 1) * PAGE_SIZE;
+      const pageItems = filteredProducts.slice(start, start + PAGE_SIZE);
+
+      document.getElementById('product-count').textContent = `${filteredProducts.length}/${products.length}`;
+      document.getElementById('page-info').textContent = `Trang ${currentPage} / ${totalPages}`;
+      document.getElementById('prev-page').disabled = currentPage <= 1;
+      document.getElementById('next-page').disabled = currentPage >= totalPages;
+
+      const listEl = document.getElementById('product-list');
+      listEl.innerHTML = '';
+
+      if (!pageItems.length) {
+        listEl.innerHTML = `
+          <div class="text-sm text-slate-400 py-5 text-center space-y-2">
+            <div>Không có sản phẩm khớp bộ lọc hiện tại.</div>
+            <button onclick="resetFilters()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-accent font-medium">
+              Đặt lại bộ lọc (Tất cả)
+            </button>
+          </div>`;
+        return;
+      }
+
+      for (const p of pageItems) {
+        const active = p.id === selectedProductId;
+        const pCat = inferCat(p);
+        const btn = document.createElement('button');
+        btn.className = `w-full text-left p-3 rounded-xl border transition ${
+          active ? 'bg-sky-500/15 border-accent shadow-sm' : 'bg-bg/75 border-border hover:border-slate-600'
+        }`;
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-sm truncate">${getName(p)}</span>
+            <span class="shrink-0 text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">${pCat}</span>
+          </div>
+          <div class="text-[11px] text-slate-400 truncate mt-0.5">${p.sku ? p.sku + ' · ' : ''}${getUrl(p)}</div>
+        `;
+        btn.onclick = () => {
+          selectedProductId = p.id;
+          applyFilterAndRenderList();
+          loadProductDetail();
+        };
+        listEl.appendChild(btn);
+      }
+    }
+
+    function resetFilters() {
+      document.getElementById('search-input').value = '';
+      document.getElementById('category-filter').value = 'ALL';
+      currentPage = 1;
+      applyFilterAndRenderList();
+    }
+
+    function changePage(delta) {
+      currentPage += delta;
+      applyFilterAndRenderList();
+    }
+
+    function pickRandomProduct() {
+      const pool = filteredProducts.length ? filteredProducts : products;
+      if (!pool.length) return;
+      const item = pool[Math.floor(Math.random() * pool.length)];
+      selectedProductId = item.id;
+      const idx = filteredProducts.findIndex(x => x.id === item.id);
+      if (idx >= 0) currentPage = Math.floor(idx / PAGE_SIZE) + 1;
+      applyFilterAndRenderList();
+      loadProductDetail();
+      toast(`Đã chọn ngẫu nhiên: ${getName(item)}`);
+    }
+
+    function renderChart(history) {
+      const ordered = [...history].reverse();
+      const labels = ordered.map(h => new Date(h.scraped_at).toLocaleTimeString('vi-VN'));
+      const prices = ordered.map(h => Number(h.price_amount));
+
+      const ctx = document.getElementById('priceChart').getContext('2d');
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Giá (VND)',
+            data: prices,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.14)',
+            borderWidth: 2.5,
+            pointRadius: 3.5,
+            fill: true,
+            tension: 0.25
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: {
+              ticks: { color: '#94a3b8', callback: v => Number(v).toLocaleString('vi-VN') },
+              grid: { color: 'rgba(148,163,184,0.08)' }
+            }
+          }
+        }
+      });
+    }
+
+    function renderHistoryTable(history) {
+      const tbody = document.getElementById('history-tbody');
+      document.getElementById('history-badge').textContent = `${history.length} bản ghi`;
+      tbody.innerHTML = '';
+
+      for (let i = 0; i < history.length; i++) {
+        const cur = history[i];
+        const prev = history[i + 1];
+        let diffHtml = '<span class="text-slate-500">—</span>';
+        if (prev) {
+          const diff = Number(cur.price_amount) - Number(prev.price_amount);
+          if (diff < 0) {
+            diffHtml = `<span class="text-emerald font-medium">↓ ${fmtVND(Math.abs(diff))}</span>`;
+          } else if (diff > 0) {
+            diffHtml = `<span class="text-amber font-medium">↑ ${fmtVND(diff)}</span>`;
+          } else {
+            diffHtml = `<span class="text-slate-400">0 ₫</span>`;
+          }
+        }
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="py-2 pr-3 font-mono text-slate-400">#${cur.id}</td>
+          <td class="py-2 pr-3 font-semibold text-slate-100">${fmtVND(cur.price_amount)}</td>
+          <td class="py-2 pr-3">${diffHtml}</td>
+          <td class="py-2 pr-3">${cur.in_stock ? '<span class="text-emerald">Còn hàng</span>' : '<span class="text-rose-400">Hết hàng</span>'}</td>
+          <td class="py-2 text-slate-400">${cur.scraped_at ? new Date(cur.scraped_at).toLocaleString('vi-VN') : ''}</td>
+        `;
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function loadProducts() {
+      products = await apiFetch('/products');
+      if (!selectedProductId && products.length) {
+        selectedProductId = products[0].id;
+      }
+      applyFilterAndRenderList();
+    }
+
+    async function loadProductDetail() {
+      const p = products.find(x => x.id === selectedProductId);
+      if (!p) return;
+
+      document.getElementById('active-product-name').textContent = getName(p);
+      const urlEl = document.getElementById('active-product-url');
+      const u = getUrl(p);
+      urlEl.textContent = u;
+      urlEl.href = u || '#';
+      document.getElementById('active-product-id').textContent = p.id;
+
+      const [stats, history, rules, alerts] = await Promise.all([
+        apiFetch(`/products/${p.id}/stats`),
+        apiFetch(`/products/${p.id}/history?limit=40`),
+        apiFetch(`/watch-rules?product_id=${p.id}`).catch(() => []),
+        apiFetch(`/alert-logs?product_id=${p.id}&limit=20`).catch(() => []),
+      ]);
+
+      document.getElementById('kpi-latest').textContent = fmtVND(stats.latest_price);
+      document.getElementById('kpi-min').textContent = fmtVND(stats.min_price);
+      document.getElementById('kpi-max').textContent = fmtVND(stats.max_price);
+      document.getElementById('kpi-count').textContent = stats.snapshot_count ?? 0;
+
+      if (stats.latest_price) {
+        document.getElementById('snap-price').value = Math.max(10000, Math.round(Number(stats.latest_price) * 0.95));
+      }
+
+      renderChart(history);
+      renderHistoryTable(history);
+
+      const rulesEl = document.getElementById('rules-list');
+      rulesEl.innerHTML = rules.length ? '' : '<div class="text-xs text-slate-500">Chưa có luật nào cho sản phẩm này.</div>';
+      for (const r of rules) {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl bg-bg border border-border flex items-center justify-between gap-2 text-xs';
+        div.innerHTML = `
+          <div>
+            <div class="font-semibold">Rule #${r.id} · Target: <span class="text-emerald">${r.target_price ? fmtVND(r.target_price) : 'N/A'}</span></div>
+            <div class="text-slate-400 mt-0.5">Cooldown: ${r.cooldown_minutes}m · User #${r.user_id}</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="toggleRule(${r.id}, ${!r.is_active})" class="px-2.5 py-1 rounded border ${
+              r.is_active ? 'bg-emerald/15 text-emerald border-emerald/40' : 'bg-slate-800 text-slate-400 border-slate-700'
+            }">${r.is_active ? 'ON' : 'OFF'}</button>
+            <button onclick="deleteRule(${r.id})" class="px-2 py-1 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">✕</button>
+          </div>
+        `;
+        rulesEl.appendChild(div);
+      }
+
+      const alertsEl = document.getElementById('alerts-list');
+      alertsEl.innerHTML = alerts.length ? '' : '<div class="text-xs text-slate-500">Chưa có cảnh báo nào được kích hoạt.</div>';
+      for (const a of alerts) {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl bg-bg border border-border text-xs space-y-1';
+        div.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-amber">${fmtVND(a.triggered_price)}</span>
+            <span class="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300">${a.status || a.channel}</span>
+          </div>
+          <div class="text-slate-300">${a.reason || ''}</div>
+          <div class="text-[11px] text-slate-500">${a.triggered_at ? new Date(a.triggered_at).toLocaleString('vi-VN') : ''}</div>
+        `;
+        alertsEl.appendChild(div);
+      }
+    }
+
+    async function toggleRule(ruleId, nextState) {
+      await apiFetch(`/watch-rules/${ruleId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: nextState }),
+      });
+      toast(`Rule #${ruleId} -> ${nextState ? 'ON' : 'OFF'}`);
+      loadProductDetail();
+    }
+
+    async function deleteRule(ruleId) {
+      await apiFetch(`/watch-rules/${ruleId}`, { method: 'DELETE' });
+      toast(`Đã xóa Rule #${ruleId}`);
+      loadProductDetail();
+    }
+
+    async function burstSnapshots(count = 20) {
+      if (!products.length) return;
+      toast(`Đang đẩy ${count} jobs vào Redis...`);
+      for (let i = 0; i < count; i++) {
+        const targetProd = i % 3 === 0 && selectedProductId
+          ? products.find(x => x.id === selectedProductId)
+          : products[Math.floor(Math.random() * products.length)];
+        const randPrice = Math.floor((Math.random() * 25 + 1) * 200_000);
+        await apiFetch(`/products/${targetProd.id}/snapshots`, {
+          method: 'POST',
+          body: JSON.stringify({ price_amount: randPrice, in_stock: Math.random() > 0.1 }),
+        });
+      }
+      toast(`Đã đẩy ${count} jobs (202 Accepted) vào Redis Queue!`);
+      setTimeout(loadProductDetail, 1200);
+    }
+
+    document.getElementById('search-input').oninput = () => { currentPage = 1; applyFilterAndRenderList(); };
+    document.getElementById('category-filter').onchange = () => { currentPage = 1; applyFilterAndRenderList(); };
+
+    document.getElementById('create-product-form').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const created = await apiFetch('/products', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('p-name').value.trim(),
+            url: document.getElementById('p-url').value.trim(),
+            sku: document.getElementById('p-sku').value.trim() || null,
+          }),
+        });
+        e.target.reset();
+        selectedProductId = created.id;
+        toast('Đã tạo sản phẩm mới');
+        await refreshAll();
+      } catch (err) {
+        toast(err.message, false);
+      }
+    };
+
+    document.getElementById('push-snapshot-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!selectedProductId) return;
+      try {
+        const res = await apiFetch(`/products/${selectedProductId}/snapshots`, {
+          method: 'POST',
+          body: JSON.stringify({
+            price_amount: Number(document.getElementById('snap-price').value),
+            in_stock: document.getElementById('snap-stock').value === 'true',
+          }),
+        });
+        toast(`202 Queued (queue_len=${res.queue_length}) — Worker đang xử lý...`);
+        setTimeout(loadProductDetail, 1200);
+      } catch (err) {
+        toast(err.message, false);
+      }
+    };
+
+    document.getElementById('create-rule-form').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!selectedProductId) return;
+      try {
+        const targetVal = document.getElementById('rule-target').value;
+        await apiFetch('/watch-rules', {
+          method: 'POST',
+          body: JSON.stringify({
+            user_id: Number(document.getElementById('rule-user').value || 1),
+            product_id: selectedProductId,
+            target_price: targetVal ? Number(targetVal) : null,
+            cooldown_minutes: Number(document.getElementById('rule-cooldown').value || 30),
+            is_active: true,
+          }),
+        });
+        document.getElementById('rule-target').value = '';
+        toast('Đã thêm luật theo dõi');
+        loadProductDetail();
+      } catch (err) {
+        toast(err.message, false);
+      }
+    };
+
+    async function refreshAll() {
+      try {
+        await loadProducts();
+        await loadProductDetail();
+        toast('Đã đồng bộ 100+ dữ liệu');
+      } catch (err) {
+        toast(err.message, false);
+      }
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
